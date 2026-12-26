@@ -12,6 +12,10 @@ _Avoid_: Account, bank account
 A **Wallet** with more than one **Member**.
 _Avoid_: Joint wallet, group wallet
 
+**Archived Wallet**:
+A **Wallet** no longer in use: it takes no new **Transactions**, but its past ones still count.
+_Avoid_: Closed wallet, hidden wallet, deleted wallet
+
 **Account**:
 A person's login to bdgtr.
 _Avoid_: User, profile
@@ -35,3 +39,11 @@ _Avoid_: Tag, label, budget
 **Subcategory**:
 A **Category** that sits under another **Category**, such as Restaurants under Food.
 _Avoid_: Child category, nested category
+
+**Backup**:
+A file a person saves that holds all their **Wallets**, **Categories** and **Transactions** as they were at that moment.
+_Avoid_: Export, snapshot
+
+**Restore**:
+Returning all **Wallets**, **Categories** and **Transactions** to how they were in a **Backup**; anything added since is deleted.
+_Avoid_: Import, merge

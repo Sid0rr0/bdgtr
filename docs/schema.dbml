@@ -1,6 +1,5 @@
 // Design record only. The real schemas are handwritten SQL migrations:
 // SQLite on the device, Postgres on the server.
-// Not here yet: login fields on server.accounts (login ticket).
 
 Project bdgtr {
   Note: '''
@@ -25,16 +24,18 @@ Table device.wallets {
   currency text [not null, check: `length(currency) = 3`, note: 'Such as EUR. Fixed when the Wallet is created. Decimal places come from a list in the app']
   opening_balance integer [not null, default: 0]
   archived integer [not null, default: 0, check: `archived in (0, 1)`]
+  position text [not null, note: 'The person\'s own order. Sorts as plain text between its neighbours, so a move changes only this row. Ties are sorted by id']
 
   Note: 'Deleting a Wallet marks only this row. Its Transactions are hidden through it; the other side of a Transfer stays visible in its own Wallet.'
 }
 
 Table device.categories {
   ~device_row
-  parent_id text [ref: > device.categories.id, note: 'Set on a Subcategory. One level only, checked by the app and the server']
+  parent_id text [ref: > device.categories.id, note: 'Set on a Subcategory. Can change to a parent of the same kind. One level only. Both checked by the app and the server']
   name text [not null]
   icon text [not null, note: 'Name of an icon in the app\'s fixed set, which also fixes its colour. A new Subcategory starts with its parent\'s. An unknown name shows a default icon']
-  kind text [not null, default: 'expense', check: `kind in ('expense', 'income')`, note: 'Sets the starting sign of a new Transaction. Does not restrict it: a refund is a positive amount in an expense Category']
+  kind text [not null, default: 'expense', check: `kind in ('expense', 'income')`, note: 'Fixed when the Category is created; a Subcategory has its parent\'s. Sets the starting sign of a new Transaction. Does not restrict it: a refund is a positive amount in an expense Category']
+  position text [not null, note: 'As in wallets. Orders a Subcategory within its parent']
 
   checks {
     `parent_id <> id` [name: 'category_not_own_parent']
@@ -76,6 +77,15 @@ Table device.outbox {
 Table device.sync_state {
   id integer [pk, not null, check: `id = 1`, note: 'Single row']
   last_change_no integer [not null, default: 0, note: 'Everything up to this server number is on the device. 0 downloads everything']
+  account_id text [note: 'Account this data syncs with. Null if never signed in, and after signing out, which deletes all data here. Kept when a session expires. Tells a restore where a backup came from']
+}
+
+Table device.backup_state {
+  id integer [pk, not null, check: `id = 1`, note: 'Single row']
+  last_backup_at text [note: 'UTC. Null until the first backup']
+  reminder_hidden_until text [note: 'UTC. Set 7 days ahead by "Later"']
+
+  Note: 'A backup is a copy of the whole database file. A restore reads only wallets, categories and transactions from it. Login secrets are never stored in this database.'
 }
 
 // ---------- Server (Postgres) ----------
@@ -108,7 +118,26 @@ Table server.applied_changes {
 
 Table server.accounts {
   id uuid [pk, not null]
+  google_sub text [not null, unique, note: 'Permanent ID from Google. Identifies the person; the email can change']
+  email text [not null, note: 'From Google at the last sign-in. For information only']
   created_at timestamptz [not null, default: `now()`]
+}
+
+Table server.allowed_emails {
+  email text [pk, not null, check: `email = lower(email)`, note: 'Edited by hand. Checked at every sign-in']
+
+  Note: 'To remove someone, delete their row here and their sessions.'
+}
+
+Table server.sessions {
+  token_hash bytea [pk, not null, note: 'SHA-256 of the random token in the login cookie. The token itself is never stored']
+  account_id uuid [not null, ref: > server.accounts.id]
+  created_at timestamptz [not null, default: `now()`]
+  last_used_at timestamptz [not null, default: `now()`, note: 'Set by each sync. The session ends 400 days after it']
+
+  indexes {
+    account_id
+  }
 }
 
 Table server.members {
@@ -130,6 +159,7 @@ Table server.wallets {
   currency text [not null, check: `length(currency) = 3`]
   opening_balance bigint [not null, default: 0]
   archived boolean [not null, default: false]
+  position text [not null, note: 'Sort and compare with COLLATE "C", to match SQLite']
 }
 
 Table server.categories {
@@ -139,6 +169,7 @@ Table server.categories {
   name text [not null]
   icon text [not null, note: 'Not checked against the set, so an older API accepts a newer icon']
   kind text [not null, default: 'expense', check: `kind in ('expense', 'income')`]
+  position text [not null, note: 'As in server.wallets']
 
   checks {
     `parent_id <> id` [name: 'category_not_own_parent']
