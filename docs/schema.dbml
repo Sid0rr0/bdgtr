@@ -33,6 +33,7 @@ Table device.categories {
   ~device_row
   parent_id text [ref: > device.categories.id, note: 'Set on a Subcategory. One level only, checked by the app and the server']
   name text [not null]
+  icon text [not null, note: 'Name of an icon in the app\'s fixed set, which also fixes its colour. A new Subcategory starts with its parent\'s. An unknown name shows a default icon']
   kind text [not null, default: 'expense', check: `kind in ('expense', 'income')`, note: 'Sets the starting sign of a new Transaction. Does not restrict it: a refund is a positive amount in an expense Category']
 
   checks {
@@ -136,6 +137,7 @@ Table server.categories {
   account_id uuid [not null, ref: > server.accounts.id, note: 'Set by the server from the signed-in Account']
   parent_id uuid [ref: > server.categories.id]
   name text [not null]
+  icon text [not null, note: 'Not checked against the set, so an older API accepts a newer icon']
   kind text [not null, default: 'expense', check: `kind in ('expense', 'income')`]
 
   checks {
