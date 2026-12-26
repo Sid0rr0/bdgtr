@@ -1,0 +1,171 @@
+// Design record only. The real schemas are handwritten SQL migrations:
+// SQLite on the device, Postgres on the server.
+// Not here yet: login fields on server.accounts (login ticket).
+
+Project bdgtr {
+  Note: '''
+    Money is a signed integer in the currency's smallest unit: EUR 12.34 is 1234, VND 50000 is 50000.
+    Balance = opening_balance + sum of amounts of the Wallet's Transactions that are not deleted. It is never stored.
+    Device rows have no owner. At first sign-in the server makes the Account the Member of each uploaded Wallet and the owner of each uploaded Category.
+  '''
+}
+
+// ---------- Device (SQLite) ----------
+
+TablePartial device_row {
+  id text [pk, not null, note: 'UUID made on the device']
+  created_at text [not null, note: 'UTC, always YYYY-MM-DDTHH:MM:SS.sssZ, so text order is time order']
+  updated_at text [not null, note: 'UTC device clock at the last edit']
+  deleted_at text [note: 'UTC. Set means deleted; the row is kept']
+}
+
+Table device.wallets {
+  ~device_row
+  name text [not null]
+  currency text [not null, check: `length(currency) = 3`, note: 'Such as EUR. Fixed when the Wallet is created. Decimal places come from a list in the app']
+  opening_balance integer [not null, default: 0]
+  archived integer [not null, default: 0, check: `archived in (0, 1)`]
+
+  Note: 'Deleting a Wallet marks only this row. Its Transactions are hidden through it; the other side of a Transfer stays visible in its own Wallet.'
+}
+
+Table device.categories {
+  ~device_row
+  parent_id text [ref: > device.categories.id, note: 'Set on a Subcategory. One level only, checked by the app and the server']
+  name text [not null]
+  kind text [not null, default: 'expense', check: `kind in ('expense', 'income')`, note: 'Sets the starting sign of a new Transaction. Does not restrict it: a refund is a positive amount in an expense Category']
+
+  checks {
+    `parent_id <> id` [name: 'category_not_own_parent']
+  }
+
+  Note: 'Deleting hides a Category and its Subcategories from the picker. Existing Transactions keep it and reports still name it.'
+}
+
+Table device.transactions {
+  ~device_row
+  wallet_id text [not null, ref: > device.wallets.id, note: 'Never changes. Moving to another Wallet deletes this row and creates a new one']
+  category_id text [ref: > device.categories.id]
+  transfer_id text [note: 'UUID shared by the two Transactions of a Transfer']
+  amount integer [not null, check: `amount <> 0`, note: 'Negative leaves the Wallet, positive enters it']
+  occurred_at text [not null, note: 'UTC, same format as created_at']
+  utc_offset_minutes integer [not null, check: `utc_offset_minutes between -720 and 840`, note: 'Offset where it was entered, such as 420 for Hanoi. Local time = occurred_at + offset; it decides the day and month']
+  note text
+  moved_to text [note: 'Set with deleted_at when a move replaced this row: ID of the new row']
+
+  checks {
+    `(category_id is null) <> (transfer_id is null)` [name: 'category_unless_transfer']
+  }
+
+  indexes {
+    (wallet_id, occurred_at)
+    (transfer_id, wallet_id) [unique, note: 'Two sides must be in different Wallets']
+  }
+
+  Note: 'The app writes the same occurred_at, offset and note to both sides of a Transfer.'
+}
+
+Table device.outbox {
+  position integer [pk, increment, note: 'Sending order']
+  change_id text [not null, unique, note: 'UUID. The server ignores a change it has already applied']
+  made_at text [not null, note: 'UTC device clock. Decides which edit wins']
+  rows text [not null, note: 'JSON list of {table, id, fields}, with only the changed fields. One action is one change: both sides of a Transfer, both halves of a move']
+}
+
+Table device.sync_state {
+  id integer [pk, not null, check: `id = 1`, note: 'Single row']
+  last_change_no integer [not null, default: 0, note: 'Everything up to this server number is on the device. 0 downloads everything']
+}
+
+// ---------- Server (Postgres) ----------
+
+TablePartial server_row {
+  id uuid [pk, not null, note: 'Made on the device']
+  created_at timestamptz [not null, note: 'From the device']
+  updated_at timestamptz [not null, note: 'Newest time in edit_times']
+  deleted_at timestamptz
+  change_no bigint [not null, note: 'server.change_counter value of the last change to this row']
+  edit_times jsonb [not null, note: 'Field name to time of its last edit, after clock correction. Not sent to devices']
+
+  indexes {
+    change_no
+  }
+}
+
+Table server.change_counter {
+  id smallint [pk, not null, check: `id = 1`, note: 'Single row']
+  last_change_no bigint [not null, default: 0]
+
+  Note: 'Each change raises this first, in its own database transaction. The row lock makes changes commit in number order, so a pull cannot skip one.'
+}
+
+Table server.applied_changes {
+  change_id uuid [pk, not null, note: 'Made on the device']
+  account_id uuid [not null, ref: > server.accounts.id]
+  applied_at timestamptz [not null, default: `now()`]
+}
+
+Table server.accounts {
+  id uuid [pk, not null]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table server.members {
+  wallet_id uuid [not null, ref: > server.wallets.id]
+  account_id uuid [not null, ref: > server.accounts.id]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (wallet_id, account_id) [pk]
+    account_id
+  }
+
+  Note: 'Exactly one Member per Wallet in the first version.'
+}
+
+Table server.wallets {
+  ~server_row
+  name text [not null]
+  currency text [not null, check: `length(currency) = 3`]
+  opening_balance bigint [not null, default: 0]
+  archived boolean [not null, default: false]
+}
+
+Table server.categories {
+  ~server_row
+  account_id uuid [not null, ref: > server.accounts.id, note: 'Set by the server from the signed-in Account']
+  parent_id uuid [ref: > server.categories.id]
+  name text [not null]
+  kind text [not null, default: 'expense', check: `kind in ('expense', 'income')`]
+
+  checks {
+    `parent_id <> id` [name: 'category_not_own_parent']
+  }
+
+  indexes {
+    account_id
+  }
+
+  Note: 'Never purge a deleted Category that a Transaction still uses.'
+}
+
+Table server.transactions {
+  ~server_row
+  wallet_id uuid [not null, ref: > server.wallets.id]
+  category_id uuid [ref: > server.categories.id, note: 'The server checks that it belongs to the Account pushing it']
+  transfer_id uuid
+  amount bigint [not null, check: `amount <> 0`]
+  occurred_at timestamptz [not null]
+  utc_offset_minutes smallint [not null, check: `utc_offset_minutes between -720 and 840`]
+  note text
+  moved_to uuid [note: 'A later edit to this row is applied to the new row instead']
+
+  checks {
+    `(category_id is null) <> (transfer_id is null)` [name: 'category_unless_transfer']
+  }
+
+  indexes {
+    (wallet_id, occurred_at)
+    (transfer_id, wallet_id) [unique]
+  }
+}
