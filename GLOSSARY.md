@@ -47,3 +47,7 @@ _Avoid_: Export, snapshot
 **Restore**:
 Returning all **Wallets**, **Categories** and **Transactions** to how they were in a **Backup**; anything added since is deleted.
 _Avoid_: Import, merge
+
+**Sync Problem**:
+An edit that could not be added to the person's **Account** and is kept on their device until they deal with it. An edit still waiting to be sent is not one.
+_Avoid_: Sync error, failed edit

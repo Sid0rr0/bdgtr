@@ -6,6 +6,8 @@ Project bdgtr {
     Money is a signed integer in the currency's smallest unit: EUR 12.34 is 1234, VND 50000 is 50000.
     Balance = opening_balance + sum of amounts of the Wallet's Transactions that are not deleted. It is never stored.
     Device rows have no owner. At first sign-in the server makes the Account the Member of each uploaded Wallet and the owner of each uploaded Category.
+    The device database states its version in SQLite's user_version. One upgrade runs in one database transaction, also converts the outbox, and is never removed.
+    If the Account already has data, the device first switches its Transactions to the Account's matching Categories (same name, kind and parent).
   '''
 }
 
@@ -72,12 +74,20 @@ Table device.outbox {
   change_id text [not null, unique, note: 'UUID. The server ignores a change it has already applied']
   made_at text [not null, note: 'UTC device clock. Decides which edit wins']
   rows text [not null, note: 'JSON list of {table, id, fields}, with only the changed fields. One action is one change: both sides of a Transfer, both halves of a move']
+  rejected_reason text [note: 'Code from the server. Null while unsent. A conflict is no longer reapplied and stays only as a message until "OK"; any other rejected change stays reapplied on the device']
+  rejected_app_version text [note: 'App version that last sent it. A newer app sends it again once by itself']
+  server_rows text [note: 'JSON. The server\'s version of the rows, from the rejection and refreshed by each pull. Discard returns to it; a row the server lacks is removed']
+  waits_for text [ref: > device.outbox.change_id, note: 'The rejected change this one needs, such as a new Wallet. Not sent until that one is accepted']
+
+  Note: 'Filled even before the first sign-in, so each edit keeps its own time. A signed-in restore empties it once the server has accepted the restore. A restore without a session empties it, then adds each restored row with its updated_at from the backup as made_at.'
 }
 
 Table device.sync_state {
   id integer [pk, not null, check: `id = 1`, note: 'Single row']
-  last_change_no integer [not null, default: 0, note: 'Everything up to this server number is on the device. 0 downloads everything']
-  account_id text [note: 'Account this data syncs with. Null if never signed in, and after signing out, which deletes all data here. Kept when a session expires. Tells a restore where a backup came from']
+  last_change_no integer [not null, default: 0, note: 'Everything up to this server number is on the device. 0 downloads everything. An upgrade that changes synced data sets it to 0']
+  account_id text [note: 'Account this data syncs with. Null if never signed in, and after deleting all data here. Set at the first sign-in only once the upload has succeeded, or by a signed-out restore of an Account\'s backup. Kept when a session expires and after a plain sign-out. Signing in to any other Account first removes all data here, after a warning. Tells a restore where a backup came from']
+  account_email text [note: 'Shown in Settings and in the warning when signing in to another Account. Set together with account_id. For information only']
+  signed_out integer [not null, default: 0, check: `signed_out in (0, 1)`, note: '1 after the person signed out and kept the data. Tells this from an expired session, which shows "Sign in to sync" on the Transactions tab']
 }
 
 Table device.backup_state {
