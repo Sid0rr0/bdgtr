@@ -11,3 +11,7 @@ The five default roles, stored as a `Status:` line in the task description. See 
 ### Domain docs
 
 Single-context. See `docs/agents/domain.md`.
+
+## Commits
+
+Write commit messages in [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) format. Commits up to `a28eaa8` predate this rule; don't copy their style.
