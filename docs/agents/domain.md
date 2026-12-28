@@ -12,15 +12,15 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## File structure
 
-Single-context repo (most repos):
+This repo (single-context):
 
 ```
 /
 ├── GLOSSARY.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
-└── src/
+├── docs/adr/    ← created with the first ADR
+├── app/         ← TypeScript app
+├── api/         ← Go API
+└── ops/         ← backup job
 ```
 
 Multi-context repo (presence of `GLOSSARY-MAP.md` at the root):
